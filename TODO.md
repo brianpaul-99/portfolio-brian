@@ -8,7 +8,7 @@ Open items from PORTFOLIO_CONTENT.md. In `npm run dev`, each post also shows its
 - [ ] 3–5 specific interests (current list is from the old site)
 - [ ] Degree name: BSc or BCS
 - [ ] Confirm LinkedIn URL is current
-- [ ] Final resume → `public/resume.pdf`
+- [x] Final resume → `public/resume.pdf`
 - [ ] Better photo → `public/images/brian-cutout.png` (background is removed automatically)
 
 ## Posts (src/content/posts.ts + src/content/posts/*.mdx)
