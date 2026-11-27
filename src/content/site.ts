@@ -8,7 +8,7 @@ export const site = {
   // TODO: confirm contract roles are in scope, and whether onsite in Toronto is OK.
   availability: "Open to full time and contract roles · Remote or hybrid",
   intro:
-    "I spent almost two years building trading and staking products at Coinbase. Now I build full stack Next.js sites for Toronto small businesses.",
+    "I spent two years building trading and staking products at Coinbase. Now I build full stack sites for small businesses in Toronto.",
   resumeHref: "/resume.pdf",
   meta: {
     title: "Brian Paul — Software engineer",
@@ -22,11 +22,11 @@ export const site = {
   },
   shippedAt: ["Coinbase", "Amazon", "Revibe", "A&T Human Resources"],
   about: {
-    heading: "I care most about the work where details matter.",
+    heading: "I like getting the details right.",
     body: [
-      "I'm a software engineer in Toronto. I spent almost two years at Coinbase building trading, staking and DeFi products in React and TypeScript, plus internal Go APIs for admin tooling.",
-      "The work I care most about is the kind where details matter: transaction states that never leave someone guessing, charts that never plot the wrong number, and architecture the next engineer can extend.",
-      "These days I run engineering at Revibe, a small studio I started with a friend, shipping full stack Next.js sites for local businesses. I like owning things end to end.",
+      "I'm a software engineer in Toronto. I spent two years at Coinbase building trading, staking and DeFi products in React and TypeScript, plus internal Go APIs for admin tooling.",
+      "The parts I'm proudest of are the quiet ones: transaction states that never leave someone guessing, charts that never plot the wrong number, and architecture the next engineer can extend.",
+      "These days I run engineering at Revibe, a small studio I started with a friend, shipping full stack sites for small businesses in Toronto. I like owning things end to end.",
     ],
     lookingFor:
       "I'm looking for a frontend, full stack or product engineering role, ideally in fintech, AI or developer tools, on a small to mid sized team where engineers own features end to end. Remote or in Toronto.",
@@ -38,7 +38,7 @@ export const site = {
       company: "Revibe",
       title: "Lead engineer",
       years: "2026 — now",
-      what: "Full stack Next.js sites, online stores and email services for Toronto small businesses",
+      what: "Full stack sites, online stores and email services for small businesses in Toronto",
     },
     {
       company: "Coinbase",
