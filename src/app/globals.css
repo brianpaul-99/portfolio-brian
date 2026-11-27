@@ -1,0 +1,227 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+  Palette
+  ink    — off-black, used for the hero and "dark" panels in every mode
+  paper  — warm off-white panels (become ink-2 in dark mode for the seamless look)
+  ember  — crimson orange accent
+*/
+:root {
+  --ink: #141110;
+  --ink-2: #1c1816;
+  --ink-3: #2a2421;
+  --ink-line: #322b27;
+  --paper: #f5efe8;
+  --paper-2: #ffffff;
+  --paper-line: #e4d9ce;
+  --ember: #e8471c;
+  --ember-deep: #c23812;
+  --ember-soft: #fbe1d6;
+  --ember-ink: #8a2a0e;
+  --muted-on-ink: #b4aaa1;
+  --faint-on-ink: #857a72;
+  --muted-on-paper: #6b6058;
+  --faint-on-paper: #93877e;
+
+  /* Surface tokens that flip with the theme */
+  --surface: var(--paper);
+  --surface-raised: var(--paper-2);
+  --surface-line: var(--paper-line);
+  --on-surface: var(--ink);
+  --on-surface-muted: var(--muted-on-paper);
+  --on-surface-faint: var(--faint-on-paper);
+  --chip-bg: var(--ember-soft);
+  --chip-fg: var(--ember-ink);
+  --accent-text: var(--ember-deep);
+}
+
+[data-theme="dark"] {
+  --surface: var(--ink-2);
+  --surface-raised: var(--ink-3);
+  --surface-line: var(--ink-line);
+  --on-surface: #f5efe8;
+  --on-surface-muted: var(--muted-on-ink);
+  --on-surface-faint: var(--faint-on-ink);
+  --chip-bg: #3a1d12;
+  --chip-fg: #ffb79c;
+  --accent-text: var(--ember);
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-line: var(--ink-line);
+  --color-paper: var(--paper);
+  --color-ember: var(--ember);
+  --color-ember-deep: var(--ember-deep);
+  --color-muted-ink: var(--muted-on-ink);
+  --color-faint-ink: var(--faint-on-ink);
+
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-line: var(--surface-line);
+  --color-on-surface: var(--on-surface);
+  --color-on-surface-muted: var(--on-surface-muted);
+  --color-on-surface-faint: var(--on-surface-faint);
+  --color-chip: var(--chip-bg);
+  --color-chip-fg: var(--chip-fg);
+  --color-accent: var(--accent-text);
+
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-geist-mono);
+}
+
+html {
+  background: var(--ink);
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--ink);
+  color: var(--on-surface);
+  font-family: var(--font-jakarta), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--ember);
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Long-form post typography. In a layer so Tailwind utilities on components inside a post still win. */
+@layer components {
+.prose-post {
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  color: var(--on-surface);
+}
+.prose-post > * + * {
+  margin-top: 1.25em;
+}
+.prose-post h2 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-top: 2.5em;
+  scroll-margin-top: 6rem;
+}
+.prose-post h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin-top: 1.8em;
+}
+.prose-post > p,
+.prose-post > ul > li,
+.prose-post > ol > li {
+  color: var(--on-surface-muted);
+}
+.prose-post strong {
+  color: var(--on-surface);
+  font-weight: 600;
+}
+.prose-post a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-post > ul {
+  list-style: none;
+  padding-left: 0;
+}
+.prose-post > ul > li {
+  position: relative;
+  padding-left: 1.25em;
+}
+.prose-post > ul > li + li {
+  margin-top: 0.4em;
+}
+.prose-post > ul > li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.75em;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--ember);
+}
+.prose-post > ol {
+  list-style: decimal;
+  padding-left: 1.25em;
+}
+.prose-post code {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.875em;
+  background: var(--chip-bg);
+  color: var(--chip-fg);
+  padding: 0.1em 0.4em;
+  border-radius: 6px;
+}
+.prose-post pre {
+  background: var(--ink);
+  color: #f5efe8;
+  border: 1px solid var(--ink-line);
+  border-radius: 16px;
+  padding: 1.25rem 1.5rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.7;
+}
+.prose-post pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+.prose-post table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.prose-post th,
+.prose-post td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--surface-line);
+}
+.prose-post th {
+  font-weight: 600;
+  color: var(--on-surface);
+  background: var(--surface-raised);
+}
+.prose-post td {
+  color: var(--on-surface-muted);
+}
+.prose-post tr:last-child td {
+  border-bottom: 0;
+}
+.prose-post blockquote {
+  border-left: 3px solid var(--ember);
+  padding-left: 1.25em;
+  font-size: 1.15rem;
+  color: var(--on-surface);
+}
+}

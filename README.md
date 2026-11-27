@@ -1,9 +1,12 @@
-# Brian's Portfolio
+# brian.paul — portfolio
 
-This website was built to showcase some of my projects and works I have contributed.
+Personal site and engineering deep dives. Built with Next.js, Tailwind CSS and MDX, hosted on Vercel.
 
-link: https://portfolio-brian.vercel.app/
+- `src/content/site.ts` — home page copy
+- `src/content/posts.ts` — post list and metadata
+- `src/content/posts/*.mdx` — post bodies
 
-# Tools
-
-Next.js, Chakra UI, Framer Motion, Three.js
+```bash
+npm install
+npm run dev
+```

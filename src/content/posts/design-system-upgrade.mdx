@@ -1,0 +1,51 @@
+<Todo>This post is hidden in production until "How it works" has one plain sentence on what was overriding what. Once added, remove `hidden: true` in posts.ts.</Todo>
+
+## Context
+
+The Verified Pools app was built on the Coinbase Design System (CDS), the shared component library used across Coinbase apps. It also used OnchainKit, Coinbase's SDK for connecting crypto wallets. The app needed to move to a newer CDS version to stay current with the rest of the company.
+
+Wallet connection is the front door of an onchain app. If it breaks or looks wrong, users can't do anything else. So the upgrade had to land without breaking the OnchainKit components, and at first it did break them.
+
+## My role
+
+I led the CDS version upgrade in the Verified Pools app and owned integrating OnchainKit with the new version. When the upgrade broke the SDK's components, I tracked down the cause and made the fixes so both could coexist.
+
+<Todo>Team, timeline (a rough length makes "it took a long time" concrete), and who you worked with (the CDS team, OnchainKit maintainers, a reviewer).</Todo>
+
+## How it works
+
+<Todo>What was overriding what, in one plain sentence. Your notes say the CDS update changed certain HTML tags and settings that OnchainKit relied on. Was it global CSS resets, element styles, theme variables, or attributes on elements? Interviewers will ask this first. Also confirm how the fixes were applied (scoped CSS, wrapper components, theme overrides).</Todo>
+
+- **Find what changed:** compare the previous and new CDS versions to get a specific list of changes instead of a vague "it broke".
+- **Work backwards:** for each change, check which OnchainKit elements depended on the old behavior.
+- **Fix at the right level:** adjust the affected inner elements, tags and settings so both systems render correctly, without forking either library.
+- **Verify:** check every OnchainKit surface in the app (connect, account, transaction) against the expected design.
+
+<Flow
+  caption="Upgrade approach"
+  steps={[
+    { label: "CDS new version", detail: "The shared component library, with changed defaults." },
+    { label: "Version diff", detail: "A specific list of what changed between the old and new CDS versions." },
+    { label: "Compatibility fixes", detail: "Targeted adjustments to the affected elements and settings, without forking either library." },
+    { label: "Verified Pools app", detail: "Both systems rendering correctly, checked surface by surface." },
+  ]}
+  branches={[
+    { from: "OnchainKit", to: "Compatibility fixes", label: "Each change was traced to the OnchainKit elements that depended on the old behavior." },
+  ]}
+/>
+
+## The hard part
+
+The breakage didn't show up as clear errors. Components rendered, but wrong, and the cause was spread across a library upgrade I didn't write and an SDK I didn't write. The tempting approach is to patch each visual bug as you find it. That's slow, it misses things, and the patches pile up.
+
+Instead, I compared the previous and current versions of the component library to pinpoint exactly what had changed, then worked backwards to adjust the affected elements and settings. Diffing versions turned a vague breakage into a specific list of fixes. It took a long time, but each fix was tied to a known cause, which made the result easier to review and trust. The lesson I took away: when two systems conflict, find what changed before you change anything.
+
+## Outcome
+
+The Verified Pools app moved to the new CDS version with OnchainKit wallet connectivity working correctly alongside it.
+
+<Todo>Did you document the fix or report it to the CDS or OnchainKit teams so other apps didn't hit it? If yes, add it here; it's a strong detail.</Todo>
+
+## In hindsight
+
+I'd add visual regression tests (screenshots of key OnchainKit surfaces) before starting an upgrade like this. They would have shown the breakage immediately and confirmed each fix, instead of relying on manual checks.

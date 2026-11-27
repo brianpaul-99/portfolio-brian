@@ -1,0 +1,89 @@
+## Context
+
+People deciding whether to provide liquidity to a pool need to see how its price and trading volume have changed over time. Without that history, they're guessing. The Verified Pools app needed interactive price and volume charts for each pool.
+
+The data behind those charts came from APIs whose responses weren't consistent. In a financial product, a chart that looks fine but plots wrong numbers is worse than no chart, because people make decisions from it.
+
+<Todo>Name the real data problems (gaps in the time series? mixed formats? missing fields?). These are guesses until you confirm them.</Todo>
+
+## My role
+
+I built the price and volume charts in React and TypeScript using XY Chart, fed by historical pool data from our APIs. I decided where the data cleanup should live and built a separate validation and normalization layer between the API and the charts. I also designed what the charts show when the data is bad or missing.
+
+<Todo>Team size, timeline, who you worked with (design for the chart look, backend or data team for the API) and how decisions were made.</Todo>
+
+## How it works
+
+The design separates three jobs that are easy to tangle together:
+
+- **Fetch:** get raw historical data for a pool from the API.
+- **Validate and normalize:** a set of pure TypeScript functions that check each response and turn it into one predictable shape, a sorted list of `{ timestamp, price, volume }` points with consistent types and units. Points that can't be trusted are dropped. If too little valid data remains, the layer returns an explicit empty result instead of a partial chart.
+- **Render:** the chart components only ever receive clean, typed data. They handle display and interaction (tooltips, time ranges) and know nothing about API quirks.
+
+Because the normalization functions are pure, they can be tested on their own with fixtures for empty, malformed and edge case responses, without rendering a chart.
+
+<Todo>Was it the visx XYChart library? Were there time range controls (24h, 7d, 30d)? How was data fetched (GraphQL, REST, polling)?</Todo>
+
+<Flow
+  caption="From API response to chart"
+  steps={[
+    { label: "Pool data API", detail: "Raw historical price and volume data, not always consistent." },
+    { label: "Validation", detail: "Checks each response and drops points that can't be trusted." },
+    { label: "Normalization", detail: "Converts everything to one sorted, typed shape with consistent units." },
+    { label: "Chart components", detail: "XY Chart price and volume charts with tooltips. They only ever see clean data." },
+  ]}
+  branches={[
+    { from: "Validation", to: "Empty state", label: "When too little valid data remains, the chart shows a clear empty state instead of a misleading line." },
+  ]}
+/>
+
+```ts
+// Illustrative, written from scratch
+interface RawPoint {
+  time?: string | number;
+  price?: string | number | null;
+  volume?: string | number | null;
+}
+
+export interface ChartPoint {
+  timestamp: number;
+  price: number;
+  volume: number;
+}
+
+const toNumber = (v: unknown): number | null => {
+  const n = typeof v === "string" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+};
+
+export function normalizePoints(raw: RawPoint[], minPoints = 2): ChartPoint[] {
+  const points = raw
+    .map((p) => ({
+      timestamp: toNumber(typeof p.time === "string" ? Date.parse(p.time) : p.time),
+      price: toNumber(p.price),
+      volume: toNumber(p.volume) ?? 0,
+    }))
+    .filter((p): p is ChartPoint => p.timestamp !== null && p.price !== null && p.price >= 0)
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  return points.length >= minPoints ? points : []; // empty means "show empty state"
+}
+```
+
+## The hard part
+
+**Where should the cleanup live?** The first option was to handle bad data inside each chart component. It's quick, but every chart ends up with its own slightly different fixes, components become hard to read, and there's no single place to test the rules. The second option was asking for the API to be fixed. That's the right long term answer, but it wasn't in my control or on my timeline.
+
+I chose a third option: a dedicated layer between the API and the charts. It kept the chart components simple, put all the transformation rules in one testable place, and meant that if the API was fixed later, only one layer would need to change.
+
+**What to show when the data is bad.** I chose a clear empty state over a broken or misleading chart. For financial data, showing nothing is better than showing something wrong.
+
+## Outcome
+
+The Verified Pools app shipped interactive price and volume charts built on a validation layer that turned inconsistent API responses into reliable plotted data. Bad responses showed a clear empty state instead of a misleading chart.
+
+<Todo>Any impact or feedback you have.</Todo>
+
+## In hindsight
+
+I'd share the list of data problems the layer handled with the team that owned the API, so the fixes could move upstream over time. A normalization layer is a good shield, but it can quietly hide problems that other consumers of the same API still hit.

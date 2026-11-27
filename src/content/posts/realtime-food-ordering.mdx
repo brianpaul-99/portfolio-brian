@@ -1,0 +1,107 @@
+<Callout title="A design exercise">
+This isn't a client project. It's how I'd design the system, drawing on the transaction state work I did at Coinbase and the online stores I build at Revibe.
+</Callout>
+
+## The scenario
+
+A single takeout restaurant does 200 to 500 orders a day, with a dinner rush where most of them land in about two hours. Orders come in from the restaurant's own website. Four kinds of people use the system, and "real time" means something different to each:
+
+- **Customer:** sees their order move from placed to ready. A few seconds of delay is fine. A status that never updates is not.
+- **Kitchen:** sees new orders on a tablet the moment they're paid and marks them as preparing and ready. This is the most time sensitive screen: a missed order is a lost customer.
+- **Front counter:** sees what's ready for pickup and who's waiting, and marks orders as picked up.
+- **Driver** (if the restaurant delivers): sees orders ready for delivery. Updates within seconds are plenty.
+
+So "real time" here means updates in about one to two seconds, and never silently missing an update. Millisecond latency doesn't matter.
+
+## Requirements
+
+**Functional**
+
+- Customers place and pay for orders online and see live status.
+- Kitchen sees new paid orders instantly and moves them through the stages.
+- Front counter sees ready orders and completes pickups.
+- Staff can cancel an order with a reason; the customer is notified.
+- Customers get a notification (SMS or email) when the order is ready.
+
+**Non functional**
+
+- **Latency:** status changes reach every screen within about two seconds.
+- **Reliability:** no lost orders. A paid order must reach the kitchen even if a connection drops.
+- **Correctness:** an order can't be charged twice or move backwards in status.
+- **Cost:** a small business budget. Managed services on free or low tiers, no servers to babysit.
+- **Simplicity:** maintainable by one engineer.
+
+## Data model
+
+| Table | Columns |
+|---|---|
+| `orders` | id, customer_name, customer_contact, status, total_cents, payment_status, payment_intent_id (unique), created_at, updated_at, version |
+| `order_items` | id, order_id, menu_item_id, name_snapshot, unit_price_cents, quantity, notes |
+| `order_status_events` | id, order_id, from_status, to_status, actor (customer, kitchen, counter, system), created_at |
+| `menu_items` | id, name, price_cents, available |
+| `processed_webhooks` | event_id (primary key), received_at, used for idempotency |
+
+Prices and names are copied into `order_items` at order time, so later menu changes don't rewrite old orders. `order_status_events` is an append only log: it powers the customer timeline and makes disputes easy to check.
+
+```text
+placed → accepted → preparing → ready → picked_up
+placed | accepted | preparing → cancelled
+```
+
+An order only becomes `placed` after payment is confirmed. Transitions are checked on the server against this list, so a tablet can't move an order backwards or skip a step.
+
+## Real time transport
+
+| Option | Good | Not so good |
+|---|---|---|
+| Polling | Simplest; works everywhere | Wasteful, and slow unless you poll often |
+| Server-Sent Events | Simple one way stream over HTTP, auto reconnect | Needs a long running server, which serverless hosting handles poorly |
+| WebSockets | Two way, low latency | Same hosting problem, and more to build (auth, reconnect, fan out) |
+| Managed (Supabase Realtime, Pusher, Ably) | No servers, reconnects handled, cheap at this scale | A vendor dependency |
+
+**My choice: Supabase Realtime on top of Postgres, with polling as a fallback.** At 500 orders a day, the hard part isn't throughput. It's reliability on a small budget with no one on call. Supabase lets the database be the source of truth: when an order row changes, subscribed screens get the change. I don't run a socket server, and it fits the Next.js stack I already build on. Every screen also refetches on reconnect and polls slowly (every 15 to 30 seconds) as a safety net, so a missed event fixes itself within seconds.
+
+> The realtime channel is for speed; the database is for truth.
+
+## Architecture
+
+<Flow
+  caption="Order lifecycle"
+  steps={[
+    { label: "Customer app", detail: "Next.js menu, checkout and live order status." },
+    { label: "API", detail: "Next.js route handlers: create orders, validate status transitions, write events." },
+    { label: "Stripe", detail: "Takes the payment. Its webhook, not the browser redirect, is the source of truth for whether the order was paid." },
+    { label: "Postgres", detail: "Orders, items and status events in Supabase. The source of truth." },
+    { label: "Realtime channel", detail: "Supabase Realtime pushes row changes to every subscribed screen." },
+    { label: "Staff apps", detail: "Kitchen tablet and front counter screens: the same Next.js app, different routes." },
+  ]}
+  branches={[
+    { from: "Stripe webhook", to: "API", label: "Payment confirmed. The handler records the event ID first, then marks the order placed." },
+    { from: "Staff apps", to: "API", label: "Status changes go through the API, which checks the transition and the row version." },
+    { from: "Realtime channel", to: "Customer app", label: "The customer's tracking page updates live, with a slow poll as a safety net." },
+    { from: "API", to: "Notifications", label: "SMS or email when an order is ready or cancelled." },
+  ]}
+/>
+
+## Failure cases
+
+- **Dropped connections:** every client refetches current orders when it reconnects, then resumes listening. A slow poll covers events missed while the connection looked alive but wasn't. The screen shows a small "reconnecting" badge so staff know when to trust it.
+- **Duplicate payment webhooks:** Stripe can send the same event more than once. The handler inserts the event ID into `processed_webhooks` first; if the insert fails because it already exists, it returns 200 and does nothing. `payment_intent_id` is unique on `orders`, so a duplicate can't create a second order.
+- **Kitchen tablet offline:** the most dangerous failure, because orders can pile up unseen. The tablet shows a loud offline banner and plays a sound when it loses connection. The front counter screen also shows new orders, so there's a second place to see them. If an order sits in `placed` for more than a few minutes, the system alerts staff by SMS.
+- **Race conditions on status updates:** two staff members tap different buttons on the same order at once. Each update includes the version it was based on (`UPDATE … WHERE id = $1 AND version = $2`). If the version changed, the update is rejected and the screen refreshes. Combined with server side transition checks, an order can't go from `ready` back to `preparing` or get cancelled after pickup.
+
+## Scaling path
+
+At 10× (about 2,000 to 5,000 orders a day) the design mostly holds. What changes:
+
+- **More locations:** add `location_id` to orders and scope realtime channels per location, so each kitchen only gets its own orders.
+- **Database load:** add indexes on `(location_id, status, created_at)` and stop subscribing screens to the whole table; subscribe to filtered channels for active orders only.
+- **Notifications:** move sending out of the request into a queue with retries, so a slow SMS provider never slows down the kitchen.
+- **Cost:** check the managed realtime tier's connection limits. If they become the bottleneck, that's the point where running our own SSE service starts to pay off, not before.
+- **Reporting:** read busy hour and prep time reports from a read replica or nightly export, so they don't compete with live orders.
+
+## How this connects to my work
+
+At Revibe, I build online stores and email services for small businesses, so the constraints here are ones I work with every week: small budgets, no one on call, and an owner who needs it to just work. At Coinbase, I designed [transaction state handling](/work/transaction-states) for quotes, validation, failures, retries and recovery. The order state machine here is the same idea: define every state up front, check transitions on the server, and make sure the person on the other end always knows where things stand. Duplicate webhooks and stale tablets are the restaurant version of the retry and recovery problems I handled in money movement flows.
+
+<Todo>Optional: if you built any of the Stripe integration at Multivent, add a sentence here. It's directly relevant to the payment webhook design.</Todo>

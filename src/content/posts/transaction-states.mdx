@@ -1,0 +1,95 @@
+## Context
+
+When a product moves real money, the worst thing the UI can do is leave someone unsure. Did it go through? Was I charged? Should I try again? A spinner that never resolves or a generic "Something went wrong" sends people to support, or worse, makes them submit twice.
+
+Network calls fail, quotes expire, and users go over limits they didn't know existed. Every one of those moments needs a clear answer on screen. For Coinbase, clear states protect user trust and cut support load, and in a financial product trust is most of what you're offering.
+
+<Todo>A specific pain point from before, if there was one.</Todo>
+
+## My role
+
+I designed the transaction state handling for the conversion flows, covering every state a transaction could land in: quoting, eligibility, validation, submitting, success, failure, retry and recovery. I also built the graceful degradation for network errors: error boundaries, alerts and redirect pages. I worked with design on what each state should say and show, and with backend on what each error meant so the UI could react to it correctly.
+
+<Todo>Team size and timeline (say so if it was built alongside the staking work), which flows used it (staking and wrapping, and Exchange to Futures?), and anything you specifically decided, like which errors are retryable.</Todo>
+
+## How it works
+
+Each transaction moves through a defined set of states, and the UI renders from the current state rather than from loose flags like `isLoading` and `hasError`.
+
+- **Quote:** fetch a quote for the amount. Quotes can expire, so an expired quote sends the user back to refresh it instead of submitting a stale price.
+- **Eligibility and validation:** check the user can do this conversion and that the amount is valid before anything is submitted.
+- **Submitting:** the confirm button is disabled while the request is in flight, so the user can't submit twice.
+- **Success:** a clear confirmation with what happened.
+- **Failure:** errors are sorted into ones the user can fix (amount, limits), ones worth retrying (network) and ones that need a different path.
+- **Retry and recovery:** retryable failures offer a retry. If the user leaves or refreshes, the flow recovers to a sensible state.
+- **Graceful degradation:** error boundaries catch rendering failures in part of the page so the rest keeps working. Alerts cover recoverable network errors, and redirect pages cover unrecoverable ones.
+
+<Todo>How recovery after a refresh worked (refetch status, saved state, redirect), and whether this was an explicit state machine (a typed reducer, or a library like XState) or a status field with typed values. The snippet below shows a reducer; change the wording to match what you built.</Todo>
+
+<Flow
+  caption="Transaction lifecycle"
+  steps={[
+    { label: "Idle", detail: "The user enters an amount." },
+    { label: "Quoting", detail: "Fetch a fresh quote. An expired quote comes back here instead of being submitted." },
+    { label: "Validating", detail: "Eligibility and amount checks before anything is sent." },
+    { label: "Submitting", detail: "Request in flight. Confirm is disabled so nothing can be sent twice." },
+    { label: "Success", detail: "A confirmation that says exactly what happened." },
+  ]}
+  branches={[
+    { from: "Submitting", to: "Failed", label: "The failure screen shows a fix, a retry or a different path, depending on the error type." },
+    { from: "Failed", to: "Submitting", label: "Retry, but only for network failures that never reached the server." },
+    { from: "Failed", to: "Idle", label: "Clear rejections (invalid amount, not eligible) go back to the form with a specific message." },
+    { from: "Validating", to: "Idle", label: "Invalid input is caught before submission." },
+    { from: "Quoting", to: "Quoting", label: "An expired quote is refreshed, never silently reused." },
+  ]}
+/>
+
+```ts
+// Illustrative, written from scratch
+type TxState =
+  | { status: "idle" }
+  | { status: "quoting" }
+  | { status: "ready"; quoteId: string; expiresAt: number }
+  | { status: "submitting"; quoteId: string }
+  | { status: "success"; txId: string }
+  | { status: "failed"; reason: "invalid" | "network" | "unknown" };
+
+type TxEvent =
+  | { type: "QUOTE_RECEIVED"; quoteId: string; expiresAt: number }
+  | { type: "SUBMIT" }
+  | { type: "SUCCEEDED"; txId: string }
+  | { type: "FAILED"; reason: "invalid" | "network" | "unknown" }
+  | { type: "RETRY" };
+
+function txReducer(state: TxState, event: TxEvent): TxState {
+  switch (event.type) {
+    case "QUOTE_RECEIVED":
+      return { status: "ready", quoteId: event.quoteId, expiresAt: event.expiresAt };
+    case "SUBMIT":
+      if (state.status !== "ready" || Date.now() > state.expiresAt) return { status: "quoting" };
+      return { status: "submitting", quoteId: state.quoteId };
+    case "SUCCEEDED":
+      return { status: "success", txId: event.txId };
+    case "FAILED":
+      return { status: "failed", reason: event.reason };
+    case "RETRY":
+      return state.status === "failed" && state.reason === "network" ? { status: "quoting" } : state;
+  }
+}
+```
+
+## The hard part
+
+**Deciding which failures to retry.** Retrying everything is dangerous in a money flow: retrying a request that actually succeeded can cause a duplicate. Retrying nothing makes users start over for a brief network blip. The answer is to sort failures by what they mean. Clear rejections (invalid amount, not eligible) go back to the form with a specific message. Network failures before the request reached the server are safe to retry. Anything ambiguous needs the server to confirm what happened before the UI offers to try again.
+
+<Todo>Confirm this matches how you handled it and add how ambiguous cases were resolved. If you remember a decision about where to put error boundaries (whole page vs per section), add it here with the tradeoff.</Todo>
+
+## Outcome
+
+The conversion flows shipped with a defined answer for every state a transaction could be in, so users always knew what was happening with their money, even when something failed.
+
+<Todo>Any rounded impact (fewer support tickets, fewer duplicate submissions, lower error rate) and a quote.</Todo>
+
+## In hindsight
+
+Building states for failure first changed how I approach every feature. Design files usually show the happy path, so now I list the failure states during planning and get copy for them early, instead of finding them during QA.

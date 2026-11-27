@@ -1,0 +1,82 @@
+<Todo>This post is hidden in production. Is this the same table as the staked and wrapped assets table in the staking post (where the two APIs were combined on the server)? If yes, merge it into that post or make this one about the fetching work only. Once confirmed, remove `hidden: true` in posts.ts.</Todo>
+
+## Context
+
+Users need one place to see what they've done: every transaction, in order. The data lived in several APIs, so a single clear history view meant combining them. The first version of the data fetching also sent the same requests more than once, which wasted network calls and could make the table flicker or show stale rows.
+
+<Todo>What caused the duplicate requests (several components fetching the same data, effects firing twice…)?</Todo>
+
+## My role
+
+I built the transaction history table with infinite scrolling and pagination, combined several APIs into one view, and restructured the data fetching to remove duplicate requests.
+
+<Todo>Team, timeline, who you worked with and how decisions were made.</Todo>
+
+## How it works
+
+- **Sources:** several APIs, each returning a different kind of transaction.
+- **Merging:** results are mapped into one row shape, merged and sorted by time, with deduplication by transaction ID.
+- **Pagination:** the table loads the next page as the user nears the bottom.
+- **Request deduplication:** fetching was moved to one place so the same page is requested once and shared, instead of each component fetching on its own.
+
+<Todo>Name the sources generically (e.g. trades, transfers and conversions), say whether pagination was cursor or offset, and name the dedup approach (a shared query key in React Query or Apollo, a custom hook, request caching).</Todo>
+
+<Flow
+  caption="History table data flow"
+  steps={[
+    { label: "Source APIs", detail: "Separate APIs for different transaction types." },
+    { label: "Data hook", detail: "The single place that fetches, caches and shares pages." },
+    { label: "Merge and dedupe", detail: "One row shape, sorted by time, unique by transaction ID." },
+    { label: "Infinite scroll table", detail: "Renders rows and asks for the next page near the bottom." },
+  ]}
+  branches={[
+    { from: "Infinite scroll table", to: "Data hook", label: "Load the next page. In-flight requests are shared, so a page is only fetched once." },
+  ]}
+/>
+
+```ts
+// Illustrative, written from scratch
+interface HistoryRow {
+  id: string;
+  kind: "trade" | "transfer" | "conversion";
+  timestamp: number;
+  amount: string;
+  asset: string;
+}
+
+export function mergeHistory(...pages: HistoryRow[][]): HistoryRow[] {
+  const byId = new Map<string, HistoryRow>();
+  for (const page of pages) {
+    for (const row of page) byId.set(row.id, row); // later pages win
+  }
+  return [...byId.values()].sort((a, b) => b.timestamp - a.timestamp);
+}
+
+// Share in-flight requests so the same page is only fetched once.
+const inflight = new Map<string, Promise<HistoryRow[]>>();
+
+export function fetchOnce(key: string, load: () => Promise<HistoryRow[]>) {
+  if (!inflight.has(key)) {
+    inflight.set(key, load().finally(() => inflight.delete(key)));
+  }
+  return inflight.get(key)!;
+}
+```
+
+## The hard part
+
+Merging paginated lists from several sources while scrolling is harder than it looks. If each source returns its own "next page", the merged list can show a row from source A that's newer than rows from source B that haven't loaded yet, so items appear out of order as you scroll.
+
+<Todo>How you solved this, or whether merging happened on the server (as in the staking post).</Todo>
+
+## Outcome
+
+The table shipped as a single, clear view of a user's history across several APIs, with infinite scrolling and no duplicate requests.
+
+<Todo>Rounded numbers if you have them (e.g. "about half as many requests on page load").</Todo>
+
+## In hindsight
+
+Put data fetching in one place from the start. Duplicate requests usually come from several components each doing the reasonable thing on their own.
+
+<Todo>Replace with your own lesson if this doesn't fit.</Todo>

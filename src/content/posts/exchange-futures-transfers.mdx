@@ -1,0 +1,94 @@
+<Todo>Claude chat added several specifics to this post: the step graph, margin limiting what can be moved, the idempotency key, the pending state with polling, and refetching balances at review. Before publishing, check each one matches what you built and that you can talk about it in an interview.</Todo>
+
+## Context
+
+Coinbase Exchange and Coinbase Futures were separate accounts with separate balances. A trader with funds on one side who wanted to use them on the other needed a direct way to move them, in either direction, without leaving the product.
+
+Moving money between two accounts sounds simple, but it puts data integrity first. The funds to move exist in exactly one of the two accounts at any moment. The UI has to show the right source balance for the direction the user picked, never let someone move more than is actually available, and make sure both accounts show the result once the move is done. If money ever looks like it's in two places, or in neither, users lose trust right away.
+
+For active traders, timing matters too. Every step between "I want to trade" and "I can trade" is a chance for the price to move or for the user to give up. A direct transfer flow keeps funds and trading inside Coinbase and makes the two products feel like one platform.
+
+## My role
+
+I led frontend development of the feature and built the multi step transfer modal from scratch. I worked with the product manager and designer on requirements and the flow, and with backend engineers on the API contracts: what the frontend sends, what it gets back, and what every error case looks like. I integrated the GraphQL APIs and built the UI in React and TypeScript on top of the Coinbase Design System.
+
+The modal was the core of the work. It had several transaction paths depending on what the user chose, and they all had to fit into one experience that felt seamless no matter which way someone went through it.
+
+<Todo>Team size, rough timeline, and one sentence on how decisions were made (design reviews with the PM and designer, a written plan shared with backend…).</Todo>
+
+## How it works
+
+The modal walks the user through a few steps: choose a direction (Exchange to Futures, or Futures to Exchange), choose an asset and amount, review, confirm, and see the result. What makes it more than a simple stepper is that the user's choice at any step changes what the later steps need to show and do.
+
+- **Step graph, not a fixed list:** each step decides what comes next based on the current state, so different choices lead down different paths through the same modal. Adding or changing a path means editing the graph, not rewriting screens.
+- **One source of state:** the whole flow lives in one state object (direction, asset, amount, quote, status) managed by a reducer. Steps read from it and send events to it instead of keeping their own copies.
+- **Changing your mind is safe:** if the user goes back and switches direction, anything that depended on the old choice is cleared. An amount entered against the Exchange balance doesn't silently carry over to the Futures balance.
+- **Balances from the server:** GraphQL queries load balances for both accounts when the modal opens. The amount step validates against the available balance of the source account for the chosen direction.
+- **Available is not the same as total:** in the Futures account, funds held as margin for open positions can't be moved. Moving them could push a position toward liquidation. So the modal shows and validates against the amount available to transfer, not the total balance, and explains the difference in one line so traders aren't surprised.
+- **Check again before submitting:** balances can change while the modal is open, so the review step refetches the source balance before the user confirms. The server makes the final check either way.
+- **Submit once:** a GraphQL mutation starts the transfer. Each attempt carries an idempotency key created when the user reaches review, so a retry after a network failure can't move the money twice. The confirm button is disabled while the request is in flight, and the result uses the states from [the transaction states post](/work/transaction-states).
+- **Pending is a real state:** if the backend accepts the transfer but hasn't finished it, the result step says so and polls for the final status, instead of claiming success too early.
+- **Both sides update:** after a successful transfer, both account balances are refetched so the money shows up in the destination and leaves the source in the same moment.
+
+<Flow
+  caption="Transfer modal"
+  steps={[
+    { label: "Direction", detail: "The user picks Exchange to Futures or Futures to Exchange." },
+    { label: "Amount", detail: "Pick an asset and amount, validated against the source account's available balance, not its total." },
+    { label: "Review", detail: "Refetches the source balance and shows exactly what will move." },
+    { label: "GraphQL API", detail: "Queries for both balances, and a mutation (with an idempotency key) to start the transfer." },
+    { label: "Transfer service", detail: "The backend makes the final check and does the actual move between accounts." },
+    { label: "Result", detail: "Success, pending with polling, or a clear failure with a path back to fix it." },
+  ]}
+  branches={[
+    { from: "GraphQL API", to: "Amount", label: "Balances for both accounts load when the modal opens." },
+    { from: "Result", to: "Amount", label: "If the server rejects the transfer, the user goes back to the amount step with a specific message." },
+    { from: "Any step", to: "Direction", label: "Changing direction resets every later choice, so nothing carries over against the wrong balance." },
+  ]}
+/>
+
+```ts
+// Illustrative, written from scratch
+type Account = "exchange" | "futures";
+type StepId = "direction" | "amount" | "review" | "result";
+
+interface TransferState {
+  from?: Account;
+  asset?: string;
+  amount?: number;
+  status: "editing" | "submitting" | "success" | "failed";
+}
+
+interface Step {
+  id: StepId;
+  isComplete: (s: TransferState) => boolean;
+  next: (s: TransferState) => StepId | null;
+  // Fields to clear if the user comes back and changes this step.
+  resets: Array<keyof TransferState>;
+}
+
+export const STEPS: Record<StepId, Step> = {
+  direction: { id: "direction", isComplete: (s) => !!s.from, next: () => "amount", resets: ["asset", "amount"] },
+  amount: { id: "amount", isComplete: (s) => !!s.asset && (s.amount ?? 0) > 0, next: () => "review", resets: [] },
+  review: { id: "review", isComplete: (s) => s.status !== "editing", next: () => "result", resets: [] },
+  result: { id: "result", isComplete: () => true, next: (s) => (s.status === "failed" ? "amount" : null), resets: [] },
+};
+```
+
+## The hard part
+
+**1. A branching modal that still feels like one flow.** The path through the modal depended on what the user picked, and they could change their mind at any step. I looked at three options. A standard linear stepper was the quickest, but it assumes every user goes through the same steps in the same order, which wasn't true here. Building a separate modal for each path would have been simple at first, but it duplicates screens and logic, and the paths drift apart over time.
+
+I built it from scratch around a step graph and one shared state. Each step knows what it needs and what comes next, and going back to an earlier step resets everything that depended on it. That kept every path consistent and made the edge cases explicit. The question "what happens if the user goes back and changes this?" has one clear answer for every step, instead of being a bug waiting to be found.
+
+**2. Keeping balances honest.** The balance a user sees on the first step might not be the balance when they press confirm. They could be trading in another tab, or a price move could change how much margin their open futures positions need, which shrinks what's available to transfer. Validating once, at the start, isn't enough. I treated the server as the source of truth: validate early so most mistakes are caught right away, check the source balance again at review, and handle a rejection from the server by sending the user back to the amount step with a clear message, not a generic error at the end.
+
+## Outcome
+
+The transfer flow shipped and gave traders a direct way to move funds in both directions between their Exchange and Futures accounts inside the product. The multi step modal handled every transaction path in one consistent experience, with balances checked before and after each transfer.
+
+<Todo>Any impact you can share in rounded terms (adoption, fewer support tickets, faster time to trade), plus a quote from your PM or a teammate.</Todo>
+
+## In hindsight
+
+I'd write tests for every path through the modal as early as the first screen. The step graph made the paths explicit, so it would have been easy to list each one and test it from start to finish. Instead, some combinations were only checked by hand. I'd also agree on the full list of error responses with backend before building the UI, since a money movement flow is only as clear as its least clear error.

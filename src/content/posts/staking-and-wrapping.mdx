@@ -1,0 +1,90 @@
+## Context
+
+Coinbase was rolling out a new staking and wrapping model. Users could wrap an asset into its Coinbase version, like ETH into cbETH or BTC into cbBTC, so they could stake it and later unwrap it. Each conversion has the same basic shape: pick an amount, get a quote, check eligibility, confirm, track the result. The details differ by asset: names, limits, rates and copy.
+
+The obvious way to build it is one flow per asset. That works for the first asset and gets worse with every one after it. Each new asset means copied screens, copied transaction logic and copied bugs. Because the business wanted to add assets over time, how fast and safely a new one could launch mattered as much as the first launch.
+
+## My role
+
+I took the experience from early planning through production and made the main architecture call: one shared set of components and transaction logic, driven by a configuration object per asset. I broke the work into phases so the first asset could ship while the design held up for the next ones.
+
+I worked with the product manager and designer on requirements and the user flow, and with backend engineers on the services behind each conversion. I also built the tables that show a user's staked and wrapped assets.
+
+<Todo>Team size, rough timeline (or the phases, e.g. "Phase 1: ETH→cbETH, Phase 2: BTC→cbBTC"), and how decisions were made (e.g. a design doc reviewed by the team).</Todo>
+
+## How it works
+
+Each asset is described by a config object: its identifiers, display names and copy, limits, and which steps the flow needs. The UI and transaction logic read from the config instead of checking for specific assets.
+
+- **Config layer:** one object per conversion (ETH→cbETH, BTC→cbBTC). Adding an asset means adding an entry, not a new screen.
+- **Shared flow:** one set of React components renders the amount input, quote, review and confirmation steps for any config.
+- **Transaction logic:** one shared path handles quotes, eligibility, validation, submission and the result states covered in [the transaction states post](/work/transaction-states).
+- **Backend integration:** the flow calls the backend services for quotes and conversion.
+- **Asset tables:** an infinite scroll table shows the user's staked and wrapped assets in one view, fed by a single combined endpoint (see the hard part below).
+
+<Todo>Were the backend calls GraphQL queries and mutations? Which test tools were used on this feature (Vitest, React Testing Library)?</Todo>
+
+The rule I held to: if a difference between assets could be expressed as data, it went in the config. Only real behavior differences got code.
+
+```ts
+// Illustrative, written from scratch
+interface ConversionConfig {
+  id: string;
+  from: { symbol: string; name: string };
+  to: { symbol: string; name: string };
+  minAmount: number;
+  steps: Array<"amount" | "quote" | "review" | "confirm">;
+  copy: { title: string; confirmCta: string };
+}
+
+export const CONVERSIONS: Record<string, ConversionConfig> = {
+  ethToCbeth: {
+    id: "ethToCbeth",
+    from: { symbol: "ETH", name: "Ethereum" },
+    to: { symbol: "cbETH", name: "Coinbase Wrapped Staked ETH" },
+    minAmount: 0.001,
+    steps: ["amount", "quote", "review", "confirm"],
+    copy: { title: "Wrap ETH", confirmCta: "Wrap" },
+  },
+  btcToCbbtc: {
+    id: "btcToCbbtc",
+    from: { symbol: "BTC", name: "Bitcoin" },
+    to: { symbol: "cbBTC", name: "Coinbase Wrapped BTC" },
+    minAmount: 0.0001,
+    steps: ["amount", "quote", "review", "confirm"],
+    copy: { title: "Wrap BTC", confirmCta: "Wrap" },
+  },
+};
+```
+
+<Flow
+  caption="Config driven conversion"
+  steps={[
+    { label: "Asset config", detail: "One entry per conversion: names, limits, steps and copy." },
+    { label: "Shared flow", detail: "React components that render any config. No per-asset screens." },
+    { label: "Transaction logic", detail: "Quote, eligibility, validation, submit and result states, shared by every asset." },
+    { label: "Backend services", detail: "Quotes and the conversion itself." },
+  ]}
+  branches={[
+    { from: "Backend services", to: "Shared flow", label: "The result comes back through the transaction logic and the shared flow shows it." },
+    { from: "Combined endpoint", to: "Assets table", label: "Staked and wrapped data is merged on the server, so the infinite scroll table reads one paginated source." },
+  ]}
+/>
+
+## The hard part
+
+**1. Deciding what goes in the config.** A config that's too thin pushes asset checks back into components (`if (asset === "BTC")`), which is the duplication I was trying to remove. A config that's too rich turns into its own programming language that nobody wants to read. I kept display data, limits and step settings in config, and kept real logic in shared code with small, named hooks where an asset needed different behavior. That kept the config readable for whoever added the next asset.
+
+**2. Two APIs, one table, a tight deadline.** For the staked and wrapped assets table, the backend engineer had built two separate APIs, one for staked assets and one for wrapped. The infinite scroll table we already had expected a single paginated source. I dug into the table's internals to see what supporting two sources would take, and found it would be a significant rework. Keeping two paginated lists merged and in order while scrolling is harder than it looks, and it's easy to get wrong.
+
+I took that back to the backend engineer with the tradeoff laid out. After some back and forth, we agreed to combine the two datasets on the server and return them through one endpoint. That kept the client simple, made pagination correct by design, and fit the deadline. It also taught me to bring evidence to a disagreement rather than just a preference.
+
+## Outcome
+
+The staking and wrapping experience shipped with ETH→cbETH and BTC→cbBTC running through the same components and transaction logic. A new asset could launch by adding configuration instead of rewriting the flow.
+
+<Todo>Rounded numbers if you have them (how many assets launched on the shared flow, how long a new one took compared to the first), and a PM or teammate quote.</Todo>
+
+## In hindsight
+
+The config approach paid off, and I'd make the same call again. Next time I'd settle data shapes with backend before either side starts building. The two APIs vs one table problem came from both sides making reasonable choices separately. A short API contract review at the start would have caught it in an hour instead of during a deadline.
